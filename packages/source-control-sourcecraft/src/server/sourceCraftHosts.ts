@@ -1,8 +1,8 @@
 import { decodeSourceCraftPath, SOURCECRAFT_WEB_HOST } from "../shared/definition.ts";
 
 export const SOURCECRAFT_HOST = SOURCECRAFT_WEB_HOST;
-export const SOURCECRAFT_GIT_HTTPS_HOST = "git.sourcecraft.dev";
-export const SOURCECRAFT_GIT_SSH_HOST = "ssh.sourcecraft.dev";
+const SOURCECRAFT_GIT_HTTPS_HOST = "git.sourcecraft.dev";
+const SOURCECRAFT_GIT_SSH_HOST = "ssh.sourcecraft.dev";
 export const SOURCECRAFT_API_ORIGIN = "https://api.sourcecraft.tech";
 
 const KNOWN_HOSTS = new Set([

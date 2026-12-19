@@ -437,7 +437,7 @@ function mapCiStatus(status: string | null | undefined): PullRequestCheck["statu
   }
 }
 
-export function encodeCheckNativeId(parts: {
+function encodeCheckNativeId(parts: {
   readonly runSlug: string;
   readonly workflowSlug: string;
   readonly taskSlug?: string;

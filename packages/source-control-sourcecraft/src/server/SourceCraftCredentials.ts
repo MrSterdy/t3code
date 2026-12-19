@@ -43,7 +43,7 @@ export class SourceCraftCredentials extends Context.Service<
   }
 >()("@t3tools/source-control-sourcecraft/server/SourceCraftCredentials") {}
 
-export function environmentToken(
+function environmentToken(
   host: string,
   env: Readonly<Record<string, string | undefined>>,
 ): string | null {
