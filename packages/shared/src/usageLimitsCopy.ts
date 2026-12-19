@@ -18,6 +18,8 @@ import {
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
 
+export const AI_CREDITS_LABEL = msg("AI Credits");
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;

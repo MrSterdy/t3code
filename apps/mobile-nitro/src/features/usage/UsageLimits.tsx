@@ -15,6 +15,7 @@ import {
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
 import {
+  AI_CREDITS_LABEL,
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
@@ -494,6 +495,27 @@ export function UsageLimitsSection(props: {
             style={{ background: theme.groupedCard, cornerRadius: 24, cornerCurve: "continuous" }}
           >
             {inlineHeading ? null : <View layout={{ flexDirection: "row" }}>{heading}</View>}
+            {pool.accounts.map((entry) =>
+              entry.limits.aiCreditsRemaining === undefined ? null : (
+                <View
+                  key={entry.key}
+                  layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+                >
+                  <Text
+                    layout={{ flex: 1 }}
+                    fontSize={14}
+                    color={theme.foreground}
+                    numberOfLines={1}
+                  >
+                    {m(AI_CREDITS_LABEL)}
+                    {single ? "" : ` · ${accountName(entry, m)}`}
+                  </Text>
+                  <Text fontSize={16} fontWeight="medium" color={theme.foreground}>
+                    {entry.limits.aiCreditsRemaining.toLocaleString()}
+                  </Text>
+                </View>
+              ),
+            )}
             {rows.map(({ window, details }) => (
               <PoolWindowRow
                 key={`${window.kind}:${window.id}`}

@@ -41,6 +41,7 @@ import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
 import {
+  AI_CREDITS_LABEL,
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
@@ -782,6 +783,22 @@ function PoolSection({
           <ExternalUsageInfo key={`${link.driver}:${link.url}`} link={link} />
         ))}
       </div>
+      {pool.accounts.map((account) =>
+        account.limits.aiCreditsRemaining === undefined ? null : (
+          <div
+            key={account.key}
+            className="flex items-center gap-3 rounded-lg border border-border/60 px-4 py-3"
+          >
+            <span className="shrink-0 text-sm font-medium">{m(AI_CREDITS_LABEL)}</span>
+            {pool.accounts.length > 1 ? (
+              <AccountName account={account} className="truncate text-xs text-muted-foreground" />
+            ) : null}
+            <span className="ms-auto text-lg font-semibold tabular-nums">
+              {account.limits.aiCreditsRemaining.toLocaleString()}
+            </span>
+          </div>
+        ),
+      )}
       {windows.map((window) => {
         const details =
           pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;

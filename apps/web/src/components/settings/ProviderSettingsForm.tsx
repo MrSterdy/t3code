@@ -111,6 +111,11 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["Auto-compact after", msg("Auto-compact after")],
   ["Compact idle threads", msg("Compact idle threads")],
   ["Sign-in method", msg("Sign-in method")],
+  ["Use AI Credits", msg("Use AI Credits")],
+  [
+    "Automatically spend AI Credits when your plan’s model quota runs out.",
+    msg("Automatically spend AI Credits when your plan’s model quota runs out."),
+  ],
   ["API key", msg("API key")],
   ["GCP project", msg("GCP project")],
   ["GCP location", msg("GCP location")],
@@ -276,8 +281,8 @@ function hasConfiguredValue(config: unknown, key: string): boolean {
 }
 
 /**
- * Without a `value`, lists every field. With one, a `visibleWhen` field is hidden only while empty:
- * a leftover value still reaches the server, so it stays visible and clearable.
+ * Without a `value`, lists every field. With one, keep populated text fields clearable even when hidden by
+ * `visibleWhen`. Conditional switches only apply while their condition matches.
  */
 export function deriveProviderSettingsFields(
   definition: SettingsFormDefinition,
@@ -311,7 +316,7 @@ export function deriveProviderSettingsFields(
       if (
         visibleWhen !== undefined &&
         value !== undefined &&
-        !hasConfiguredValue(value, key) &&
+        (formAnnotation.control === "switch" || !hasConfiguredValue(value, key)) &&
         !visibleWhen.values.includes(
           readSelectValue(
             value,

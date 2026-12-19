@@ -41,6 +41,7 @@ const decodeUrl = Schema.decodeUnknownEffect(Schema.URLFromString);
 const decodeBrowserHelperUrl = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.String));
 const ProfileSettingsFile = Schema.Struct({
   auth: Schema.Struct({ type: Schema.String }),
+  useG1Credits: Schema.optional(Schema.Boolean),
   gcp: Schema.optional(
     Schema.Struct({
       project: Schema.optional(Schema.String),
@@ -142,13 +143,14 @@ export function antigravityAuthConfigIssue(auth: AntigravityAuthConfig): string 
  * `auth.type` names the selected method so a native logout clears only that method's credentials
  * instead of every stored token. Never holds a credential.
  */
-function antigravityProfileSettings(auth: AntigravityAuthConfig): string {
+function antigravityProfileSettings(auth: AntigravityAuthConfig, useG1Credits = false): string {
   const gcp = {
     ...(auth.gcpProject ? { project: auth.gcpProject } : {}),
     ...(auth.gcpLocation ? { location: auth.gcpLocation } : {}),
   };
   return `${encodeProfileSettings({
     auth: { type: auth.authMethod },
+    ...(auth.authMethod === "oauth-personal" ? { useG1Credits } : {}),
     ...(Object.keys(gcp).length > 0 ? { gcp } : {}),
   })}\n`;
 }
@@ -452,6 +454,7 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
   readonly runtimeExecutablePath?: string;
   readonly platform?: NodeJS.Platform;
   readonly auth?: AntigravityAuthConfig;
+  readonly useG1Credits?: boolean;
   readonly userHome?: string;
 }) {
   const auth = input.auth ?? ANTIGRAVITY_PERSONAL_AUTH;
@@ -563,7 +566,10 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
     }
   }
   yield* fs
-    .writeFileString(path.join(acpDirectory, "settings.json"), antigravityProfileSettings(auth))
+    .writeFileString(
+      path.join(acpDirectory, "settings.json"),
+      antigravityProfileSettings(auth, input.useG1Credits),
+    )
     .pipe(
       Effect.mapError(() =>
         authSupportError("The Antigravity profile settings could not be written."),

@@ -548,13 +548,14 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
     }),
   );
 
-  it.effect("rewrites the GCP block on every launch and never stores the API key", () =>
+  it.effect("rewrites GCP and AI Credits settings without storing the API key", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const temporaryDirectory = yield* fs.makeTempDirectoryScoped();
       const profile = yield* prepareAntigravityProfile({
         profileDirectory: temporaryDirectory,
+        useG1Credits: true,
         auth: {
           authMethod: "agent-platform",
           apiKey: "vertex-secret",
@@ -570,9 +571,19 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
       });
       expect(first).not.toContain("vertex-secret");
 
+      yield* prepareAntigravityProfile({
+        profileDirectory: temporaryDirectory,
+        useG1Credits: true,
+      });
+      expect(decodeJson(yield* fs.readFileString(settingsPath))).toEqual({
+        auth: { type: "oauth-personal" },
+        useG1Credits: true,
+      });
+
       yield* prepareAntigravityProfile({ profileDirectory: temporaryDirectory });
       expect(decodeJson(yield* fs.readFileString(settingsPath))).toEqual({
         auth: { type: "oauth-personal" },
+        useG1Credits: false,
       });
     }),
   );

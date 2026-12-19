@@ -16,6 +16,7 @@ import {
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
 import {
+  AI_CREDITS_LABEL,
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
@@ -645,6 +646,19 @@ export function UsageLimitsSection({
             className="gap-4 rounded-[24px] border-continuous bg-grouped-card p-4"
           >
             {inlineHeading ? null : heading}
+            {pool.accounts.map((entry) =>
+              entry.limits.aiCreditsRemaining === undefined ? null : (
+                <View key={entry.key} className="flex-row items-center justify-between gap-2">
+                  <Text className="shrink text-sm text-foreground" numberOfLines={1}>
+                    {m(AI_CREDITS_LABEL)}
+                    {single ? "" : ` · ${accountName(entry, m)}`}
+                  </Text>
+                  <Text className="font-t3-medium tabular-nums text-foreground">
+                    {entry.limits.aiCreditsRemaining.toLocaleString()}
+                  </Text>
+                </View>
+              ),
+            )}
             {rows.map(({ window, details }) => (
               <PoolWindowRow
                 key={`${window.kind}:${window.id}`}

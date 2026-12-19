@@ -29,6 +29,8 @@ Choose **Sign-in method** in the Antigravity instance settings:
 
 API keys are stored outside `settings.json`, and ambient `GEMINI_API_KEY` / Google env vars do not override the instance's configured method.
 
+For **Google account** on Google AI Pro or Ultra, turn on **Use AI Credits** to spend [AI Credits](https://antigravity.google/docs/cli/credits/) automatically when a model reaches its included quota. This setting defaults to off for each Antigravity instance and is independent of your terminal settings. Antigravity uses the included quota again when it resets.
+
 ## Models, planning, and goals
 
 - Models (including Claude and GPT when included in your plan) and thinking levels come from your Antigravity account.
@@ -57,6 +59,6 @@ Add a separate Antigravity instance in **Settings → Providers** for each Googl
 
 ## Usage and troubleshooting
 
-- With a Google sign-in, Antigravity 1.5.22+, and [usage access](./usage.md) allowed, **Usage → Limits** shows your Gemini and Claude/GPT allowances, read with `agy usage` from the instance's sign-in. **Usage** shows tokens and cost from Antigravity's local history.
+- With a Google sign-in, Antigravity 1.5.22+, and [usage access](./usage.md) allowed, **Usage → Limits** shows your Gemini and Claude/GPT allowances, read with `agy usage` from the instance's sign-in. For personal Google accounts, it also shows the remaining **AI Credits** reported by `agy -p "/credits" --output-format json`. This read-only command works independently of **Use AI Credits**. A balance does not guarantee that Google will accept an overage request. **Usage** shows tokens and cost from Antigravity's local history.
 - Use **Refresh provider status** (web/desktop) or **Refresh models** (mobile) to reload models and access.
 - For `SUBSCRIPTION_REQUIRED` or account restriction errors, see [Google's account plans](https://antigravity.google/docs/plans).

@@ -60,6 +60,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
   readonly script: string;
   readonly version?: string | null;
   readonly signedIn?: boolean;
+  readonly authMethod?: "oauth-personal" | "oauth-business";
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -77,7 +78,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
   yield* fs.chmod(executablePath, 0o755);
   const usage = yield* makeAntigravityUsageProbe({
     profileDirectory,
-    authMethod: "oauth-personal",
+    authMethod: input.authMethod ?? "oauth-personal",
     environment: { PATH: "/usr/bin:/bin", HOME: USER_HOME },
     executable: Effect.succeed({
       executablePath,
@@ -129,6 +130,36 @@ describe("Antigravity usage limits", () => {
       }).pipe(Effect.scoped),
     );
 
+    it.effect.each([
+      { authMethod: "oauth-personal" as const, remaining: 500, expected: 500 },
+      { authMethod: "oauth-personal" as const, remaining: 0, expected: 0 },
+      { authMethod: "oauth-personal" as const, remaining: -1, expected: undefined },
+      { authMethod: "oauth-business" as const, remaining: 500, expected: undefined },
+    ])(
+      "reads $remaining AI Credits for $authMethod separately from quotas",
+      ({ authMethod, remaining, expected }) =>
+        Effect.gen(function* () {
+          if (yield* HostProcess.isWindows) return;
+          const credits = {
+            status: "SUCCESS",
+            command: { name: "credits", data: { remaining_credits: remaining } },
+          };
+          const limits = yield* probeWith({
+            authMethod,
+            script: [
+              `[ "$(cat "$HOME/.gemini/antigravity-cli/antigravity-oauth-token")" = instance-token ] || exit 8`,
+              `case "$*" in`,
+              `  "usage --json") printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))} ;;`,
+              `  "-p /credits --output-format json") printf '%s' ${shellQuote(JSON.stringify(credits))} ;;`,
+              `  *) exit 9 ;;`,
+              `esac`,
+            ].join("\n"),
+          });
+          expect(limits.windows).toHaveLength(3);
+          expect(limits.aiCreditsRemaining).toBe(expected);
+        }).pipe(Effect.scoped),
+    );
+
     it.effect("reads the CLI's own sign-in from the user's home without a profile token", () =>
       Effect.gen(function* () {
         if (yield* HostProcess.isWindows) return;
@@ -156,6 +187,7 @@ describe("Antigravity usage limits", () => {
                 {
                   name: "Claude and GPT models",
                   buckets: [
+                    { id: "disabled", disabled: true, remaining_fraction: 0.75 },
                     {
                       id: "3p-weekly",
                       name: "Weekly Limit Remaining",

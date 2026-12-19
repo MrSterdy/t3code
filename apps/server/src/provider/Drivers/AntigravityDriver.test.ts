@@ -157,6 +157,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
       executablePath,
       [
         "#!/bin/sh",
+        `if [ "$1 $2" = "-p /credits" ]; then echo '{"status":"SUCCESS","command":{"name":"credits","data":{"remaining_credits":42}}}'; exit 0; fi`,
         usageStdout === undefined
           ? `if [ "$1" = "usage" ]; then echo 'Error: unexpected argument "usage".' >&2; exit 1; fi`
           : `if [ "$1" = "usage" ]; then printf '%s\\n' ${shellQuote(usageStdout)}; exit 0; fi`,
@@ -370,8 +371,8 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     for (const launch of launches) {
       yield* launch.handle.exitCode.pipe(Effect.ignore);
       expect(yield* launch.handle.isRunning).toBe(false);
-      // `agy usage` keeps its home so later reads reuse the copied token.
-      if (launch.cwd && launch.args[0] !== "usage")
+      // Both read-only commands share a persistent home for the copied token.
+      if (launch.cwd && launch.args[0] !== "usage" && launch.args[1] !== "/credits")
         expect(yield* fs.exists(launch.cwd)).toBe(false);
     }
   });
@@ -1380,7 +1381,9 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       const snapshot = yield* usageLimitsMatching(h);
       expect(snapshot.usageLimits?.needsUsageAccess).toBe(true);
       expect(snapshot.auth.email).toBeUndefined();
-      expect(h.launches.filter((launch) => launch.args[0] === "usage")).toEqual([]);
+      expect(
+        h.launches.filter((launch) => launch.args[0] === "usage" || launch.args[1] === "/credits"),
+      ).toEqual([]);
       yield* h.assertClosed;
     }),
   );
@@ -1397,7 +1400,9 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       expect(snapshot.usageLimits?.unavailable?.reason).toBe("unsupported");
       expect(snapshot.usageLimits?.needsUsageAccess).toBeUndefined();
       expect(snapshot.auth.email).toBeUndefined();
-      expect(h.launches.filter((launch) => launch.args[0] === "usage")).toEqual([]);
+      expect(
+        h.launches.filter((launch) => launch.args[0] === "usage" || launch.args[1] === "/credits"),
+      ).toEqual([]);
       yield* h.assertClosed;
     }),
   );
@@ -1425,11 +1430,18 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         }),
       });
       const usageArgs = () =>
-        h.launches.filter((launch) => launch.args[0] === "usage").map((launch) => launch.args);
+        h.launches
+          .filter((launch) => launch.args[0] === "usage" || launch.args[1] === "/credits")
+          .map((launch) => launch.args);
       const before = yield* usageLimitsMatching(h);
       expect(before.usageLimits?.windows.map((window) => window.id)).toEqual(["gemini-weekly"]);
       expect(before.auth.email).toBe("person@example.com");
-      expect(usageArgs()).toEqual([["usage", "--json"]]);
+      expect(before.usageLimits?.aiCreditsRemaining).toBe(42);
+      const expectedReads = [
+        ["usage", "--json"],
+        ["-p", "/credits", "--output-format", "json"],
+      ];
+      expect(usageArgs()).toEqual(expectedReads);
 
       allowed = false;
       // A failed health check cannot publish limits, so it must not be what clears them.
@@ -1439,7 +1451,8 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       const after = yield* usageLimitsMatching(h, (limits) => limits.needsUsageAccess === true);
       expect(after.usageLimits?.windows).toEqual([]);
       expect(after.auth.email).toBeUndefined();
-      expect(usageArgs()).toEqual([["usage", "--json"]]);
+      expect(after.usageLimits?.aiCreditsRemaining).toBeUndefined();
+      expect(usageArgs()).toEqual(expectedReads);
       yield* h.assertClosed;
     }),
   );

@@ -35,6 +35,20 @@ describe("ProviderSettingsForm helpers", () => {
     ]);
   });
 
+  it("offers AI Credits only for personal Antigravity accounts and requires opt-in", () => {
+    const antigravity = providerClients.get(ProviderDriverKind.make("antigravity"))!;
+    const credits = (config: unknown) =>
+      deriveProviderSettingsFields(antigravity, config).find(
+        (field) => field.key === "useG1Credits",
+      );
+    const field = credits({});
+    expect(field).toMatchObject({ control: "switch", defaultBooleanValue: false });
+    const enabled = nextProviderConfigWithFieldValue({}, field!, true);
+    expect(enabled).toEqual({ useG1Credits: true });
+    expect(credits({ ...enabled, authMethod: "oauth-business" })).toBeUndefined();
+    expect(nextProviderConfigWithFieldValue(enabled, field!, false)).toBeUndefined();
+  });
+
   it("preserves unknown config keys while omitting empty configurable fields", () => {
     const opencode = providerClients.get(ProviderDriverKind.make("opencode"));
     expect(opencode).toBeDefined();

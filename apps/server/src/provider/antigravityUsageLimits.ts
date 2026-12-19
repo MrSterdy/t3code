@@ -1,4 +1,5 @@
 import {
+  NonNegativeInt,
   ProviderDriverKind,
   type AntigravitySettings,
   type ServerProviderUsageLimits,
@@ -32,6 +33,8 @@ import type { AntigravityInstallationError } from "./AntigravityInstallation.ts"
 
 /** The first release with `agy usage`. */
 const ANTIGRAVITY_USAGE_MIN_VERSION = "1.5.22";
+const PROBE_TIMEOUT_MS = 30_000;
+const CREDITS_TIMEOUT_MS = 8_000;
 
 const UPDATE_MESSAGE = `Update Antigravity to ${ANTIGRAVITY_USAGE_MIN_VERSION} or newer to see limits.`;
 const SIGN_IN_MESSAGE = "Sign in with Google to see Antigravity limits.";
@@ -41,6 +44,7 @@ const UsageBucket = Schema.Struct({
   id: Schema.String,
   name: Schema.optional(Schema.String),
   window: Schema.optional(Schema.String),
+  disabled: Schema.optional(Schema.Boolean),
   remaining_fraction: Schema.optional(Schema.Number),
   reset_time: Schema.optional(Schema.String),
 });
@@ -60,6 +64,17 @@ const UsageOutput = Schema.Struct({
   }),
 });
 const decodeUsageOutput = Schema.decodeUnknownOption(Schema.fromJsonString(UsageOutput));
+const decodeCredits = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      status: Schema.Literal("SUCCESS"),
+      command: Schema.Struct({
+        name: Schema.Literal("credits"),
+        data: Schema.Struct({ remaining_credits: NonNegativeInt }),
+      }),
+    }),
+  ),
+);
 const decodeTokenEmail = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ id_token_email: Schema.optional(Schema.String) })),
 );
@@ -89,7 +104,7 @@ function antigravityUsageOutputToLimits(
   for (const group of decoded.value.command.data.groups) {
     for (const bucket of group.buckets ?? []) {
       const fraction = bucket.remaining_fraction;
-      if (fraction === undefined || !Number.isFinite(fraction)) continue;
+      if (bucket.disabled || fraction === undefined || !Number.isFinite(fraction)) continue;
       const window = WINDOWS[bucket.window ?? ""];
       const reset = DateTime.make(bucket.reset_time ?? "");
       // An untouched bucket reports the Unix epoch: its window has not started.
@@ -144,7 +159,8 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
   );
 
   const read = Effect.gen(function* () {
-    const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    const started = yield* DateTime.now;
+    const checkedAt = DateTime.formatIso(started);
     // API-key and Agent Platform sign-ins have no account quota.
     if (input.authMethod !== "oauth-personal" && input.authMethod !== "oauth-business") {
       return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
@@ -185,28 +201,55 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       hasToken ? usageHome : undefined,
       caBundlePath,
     );
-    const resolved = yield* resolveSpawnCommand(executable.executablePath, ["usage", "--json"], {
-      env,
-    });
-    const child = yield* spawner.spawn(
-      ChildProcess.make(resolved.command, resolved.args, {
-        cwd: usageHome,
+    const run = Effect.fn("AntigravityUsage.run")(function* (args: string[]) {
+      const resolved = yield* resolveSpawnCommand(executable.executablePath, args, {
         env,
-        extendEnv: false,
-        shell: resolved.shell,
-        stdin: "ignore",
-      }),
-    );
-    const [stdout, stderr, exitCode] = yield* Effect.all(
-      [
-        collectUint8StreamText({ stream: child.stdout, maxBytes: 256 * 1024 }),
-        collectUint8StreamText({ stream: child.stderr, maxBytes: 16 * 1024 }),
-        child.exitCode,
-      ],
-      { concurrency: "unbounded" },
-    );
-    if (Number(exitCode) === 0) return antigravityUsageOutputToLimits(stdout.text, checkedAt);
-    if (/please sign in/i.test(stderr.text)) {
+      });
+      const child = yield* spawner.spawn(
+        ChildProcess.make(resolved.command, resolved.args, {
+          cwd: usageHome,
+          env,
+          extendEnv: false,
+          shell: resolved.shell,
+          stdin: "ignore",
+        }),
+      );
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [
+          collectUint8StreamText({ stream: child.stdout, maxBytes: 256 * 1024 }),
+          collectUint8StreamText({ stream: child.stderr, maxBytes: 16 * 1024 }),
+          child.exitCode,
+        ],
+        { concurrency: "unbounded" },
+      );
+      return { stdout: stdout.text, stderr: stderr.text, exitCode: Number(exitCode) };
+    });
+    const { stdout, stderr, exitCode } = yield* run(["usage", "--json"]);
+    if (exitCode === 0) {
+      const limits = antigravityUsageOutputToLimits(stdout, checkedAt);
+      if (limits.unavailable || input.authMethod !== "oauth-personal") return limits;
+
+      // Keep the quota result if a slow read left too little time for an optional balance.
+      const elapsed = DateTime.toEpochMillis(yield* DateTime.now) - DateTime.toEpochMillis(started);
+      if (elapsed >= PROBE_TIMEOUT_MS - CREDITS_TIMEOUT_MS) return limits;
+
+      // agy 1.1.11+ answers /credits without a model turn. Read it after usage
+      // so the two processes never refresh the same sign-in concurrently.
+      const credits = yield* run(["-p", "/credits", "--output-format", "json"]).pipe(
+        Effect.scoped,
+        Effect.timeout(CREDITS_TIMEOUT_MS),
+        Effect.option,
+        Effect.map(
+          Option.flatMap((result) =>
+            result.exitCode === 0 ? decodeCredits(result.stdout.trim()) : Option.none(),
+          ),
+        ),
+      );
+      return Option.isSome(credits)
+        ? { ...limits, aiCreditsRemaining: credits.value.command.data.remaining_credits }
+        : limits;
+    }
+    if (/please sign in/i.test(stderr)) {
       return makeUnavailableUsageLimits({
         checkedAt,
         reason: "unsupported",
@@ -214,7 +257,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       });
     }
     // An unversioned custom or PATH executable has no known version until it rejects the subcommand.
-    if (/unexpected argument "usage"/.test(stderr.text)) {
+    if (/unexpected argument "usage"/.test(stderr)) {
       return makeUnavailableUsageLimits({
         checkedAt,
         reason: "unsupported",
@@ -222,7 +265,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       });
     }
     return yield* Effect.logWarning("Antigravity usage read failed.", {
-      exitCode: Number(exitCode),
+      exitCode,
     }).pipe(
       Effect.as(
         makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed", message: FAILED_MESSAGE }),
@@ -233,7 +276,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
   return {
     probe: read.pipe(
       Effect.scoped,
-      Effect.timeout("30 seconds"),
+      Effect.timeout(PROBE_TIMEOUT_MS),
       Effect.catch(() =>
         Effect.map(DateTime.now, (now) =>
           makeUnavailableUsageLimits({
